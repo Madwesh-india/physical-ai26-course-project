@@ -11,11 +11,15 @@ done). Each env's episode is judged and recorded on its own: a round records
 the envs that succeeded. --num_demos counts episodes over all envs and is
 rounded up to whole rounds.
 
+By default this script runs as fast as the simulator allows (no wall-clock
+pacing). Use --rate_limit only if you want real-time pacing.
+
 Usage:
     python scripts/datagen/generate.py \
-        --task HCIS-CupStacking-SingleArm-v0 --num_demos 10 \
-        --num_envs 1 --device cuda --enable_cameras \
-        --record --use_lerobot_recorder --lerobot_dataset_repo_id <hf_user>/cup_stacking
+        --task HCIS-CutleryArrangement-SingleArm-v0 --num_demos 50 \
+        --num_envs 32 --device cuda --enable_cameras --headless \
+        --record --use_lerobot_recorder \
+        --lerobot_dataset_repo_id <hf_user>/cutlery-arrangement-demos
 """
 
 import multiprocessing
@@ -35,7 +39,23 @@ parser.add_argument("--num_envs", type=int, default=1, help="Number of environme
 parser.add_argument("--task", type=str, required=True, help="Name of the task.")
 parser.add_argument("--seed", type=int, default=None, help="Seed for the environment.")
 parser.add_argument("--record", action="store_true", help="Whether to enable record function.")
-parser.add_argument("--step_hz", type=int, default=60, help="Environment stepping rate in Hz.")
+parser.add_argument(
+    "--step_hz",
+    type=int,
+    default=60,
+    help="Environment stepping rate in Hz (only used when --rate_limit is set).",
+)
+parser.add_argument(
+    "--rate_limit",
+    action="store_true",
+    help="Pace the simulation loop to --step_hz wall-clock time. Off by default for offline generation.",
+)
+parser.add_argument(
+    "--fall_check_interval",
+    type=int,
+    default=1,
+    help="Check for fallen objects every N simulation steps (1 = every step).",
+)
 parser.add_argument(
     "--dataset_file", type=str, default="./datasets/dataset.hdf5", help="File path to export recorded demos."
 )
@@ -49,7 +69,12 @@ parser.add_argument(
 parser.add_argument("--quality", action="store_true", help="Whether to enable quality render mode.")
 parser.add_argument("--use_lerobot_recorder", action="store_true", help="Whether to use lerobot recorder.")
 parser.add_argument("--lerobot_dataset_repo_id", type=str, default=None, help="Lerobot Dataset repository ID.")
-parser.add_argument("--lerobot_dataset_fps", type=int, default=60, help="Lerobot Dataset frames per second (one frame per env.step at 60 Hz).")
+parser.add_argument(
+    "--lerobot_dataset_fps",
+    type=int,
+    default=60,
+    help="Lerobot Dataset frames per second (one frame per env.step at 60 Hz).",
+)
 
 AppLauncher.add_app_launcher_args(parser)
 args_cli = parser.parse_args()
@@ -77,11 +102,17 @@ TASK_REGISTRY = {
     "HCIS-CutleryArrangement-SingleArm-v0": (CutleryArrangementStateMachine, "keyboard"),
 }
 
-class RateLimiter:
-    """Convenience class for enforcing rates in loops."""
 
-    def __init__(self, hz):
+class RateLimiter:
+    """Convenience class for enforcing rates in loops.
+
+    Only used when --rate_limit is enabled. Rendering during the sleep loop is
+    disabled when running headless.
+    """
+
+    def __init__(self, hz, render=True):
         self.hz = hz
+        self.render = render
         self.last_time = time.time()
         self.sleep_duration = 1.0 / hz
         self.render_period = min(0.0166, self.sleep_duration)
@@ -91,7 +122,8 @@ class RateLimiter:
         next_wakeup_time = self.last_time + self.sleep_duration
         while time.time() < next_wakeup_time:
             time.sleep(self.render_period)
-            env.sim.render()
+            if self.render:
+                env.sim.render()
 
         self.last_time = self.last_time + self.sleep_duration
 
@@ -182,15 +214,22 @@ _FALL_THRESHOLD_Z: float = 0.0
 
 
 def _any_object_fell(env, object_names, z_threshold: float) -> bool:
-    """Return True if any named scene object has root_pos_w.z below z_threshold."""
+    """Return True if any named scene object has root_pos_w.z below z_threshold.
+
+    Vectorized across objects and environments so there is only one GPU->CPU
+    synchronization per call instead of one per object.
+    """
+    zs = []
     for name in object_names:
         try:
             obj = env.scene[name]
         except KeyError:
             continue
-        if torch.any(obj.data.root_pos_w[:, 2] < z_threshold).item():
-            return True
-    return False
+        zs.append(obj.data.root_pos_w[:, 2])
+    if not zs:
+        return False
+    # Stack: (num_objects, num_envs); one sync with .item()
+    return bool(torch.stack(zs, dim=0).lt(z_threshold).any().item())
 
 
 def _on_episode_done(
@@ -221,8 +260,10 @@ def _on_episode_done(
     if env.num_envs == 1:
         print("Episode success!" if success else "Episode failed!")
     else:
-        print(f"Round done: {sum(successes)}/{env.num_envs} envs succeeded "
-              f"(envs {[i for i, ok in enumerate(successes) if ok]}).")
+        print(
+            f"Round done: {sum(successes)}/{env.num_envs} envs succeeded "
+            f"(envs {[i for i, ok in enumerate(successes) if ok]})."
+        )
 
     if start_record_state:
         if args_cli.record:
@@ -295,7 +336,12 @@ def main():
     if args_cli.record:
         _replace_recorder_manager(env, env_cfg, args_cli)
 
-    rate_limiter = RateLimiter(args_cli.step_hz)
+    # Offline generation runs as fast as possible by default.
+    rate_limiter = (
+        RateLimiter(args_cli.step_hz, render=not getattr(args_cli, "headless", False))
+        if args_cli.rate_limit
+        else None
+    )
 
     if hasattr(env, "initialize"):
         env.initialize()
@@ -307,6 +353,7 @@ def main():
     sm.reset()
 
     fall_check_object_names = tuple(getattr(sm, "task_object_names", ()))
+    fall_check_counter = 0
 
     resume_recorded_demo_count = 0
     if args_cli.record and args_cli.resume:
@@ -354,6 +401,7 @@ def main():
                         current_recorded_demo_count,
                         start_record_state,
                     )
+                    fall_check_counter = 0
                     for success in successes:
                         if success:
                             print(f"\033[92m[Data Usage]{cnt}/{len(episodes)} success.\033[0m")
@@ -374,14 +422,18 @@ def main():
                     env.step(actions)
                     sm.advance()
 
-                    if fall_check_object_names and _any_object_fell(
-                        env, fall_check_object_names, _FALL_THRESHOLD_Z
-                    ):
-                        print(
-                            "[INFO] Task object fell off the table; aborting this "
-                            "episode and skipping to next."
-                        )
-                        sm._episode_done = True
+                    if fall_check_object_names:
+                        fall_check_counter += 1
+                        if fall_check_counter >= max(1, args_cli.fall_check_interval):
+                            fall_check_counter = 0
+                            if _any_object_fell(
+                                env, fall_check_object_names, _FALL_THRESHOLD_Z
+                            ):
+                                print(
+                                    "[INFO] Task object fell off the table; aborting this "
+                                    "episode and skipping to next."
+                                )
+                                sm._episode_done = True
 
                 if rate_limiter:
                     rate_limiter.sleep(env)
