@@ -1,0 +1,48 @@
+# Object Poses axis (STAR-Gen VB-POSE), factor: object position.
+
+@prefix cp:   <http://taica.course/cp/ontology#> .
+@prefix spec: <http://taica.course/cp/spec/mine#> .
+
+spec:object_pose_axis a cp:ObjectPoseAxis .
+
+# --- BEGIN OBJECT ---
+spec:object_pose_axis cp:hasRequirement spec:fork_requirement .
+
+spec:fork_requirement a cp:ObjectPositionRequirement ;
+    cp:hasTaskObject spec:fork ;
+    cp:hasAreaConfiguration spec:fork_area ;
+    cp:minEpisodesPerCell 10 .
+
+spec:fork a cp:TaskObject ;
+    cp:name "fork" .
+
+spec:fork_area a cp:AreaConfiguration ;
+    cp:hasCoverageGrid spec:fork_grid ;
+    # eval/cutlery_arrangement_eval.py: (7.05, 3.05) +/- 0.05 m
+    cp:areaXMin 7.00 ; cp:areaXMax 7.10 ;
+    cp:areaYMin 3.00 ; cp:areaYMax 3.10 .
+
+spec:fork_grid a cp:CoverageGrid ;
+    cp:numCellW 3 ; cp:numCellH 3 .
+# --- END OBJECT ---
+
+# --- BEGIN OBJECT ---
+spec:object_pose_axis cp:hasRequirement spec:knife_requirement .
+
+spec:knife_requirement a cp:ObjectPositionRequirement ;
+    cp:hasTaskObject spec:knife ;
+    cp:hasAreaConfiguration spec:knife_area ;
+    cp:minEpisodesPerCell 10 .
+
+spec:knife a cp:TaskObject ;
+    cp:name "knife" .
+
+spec:knife_area a cp:AreaConfiguration ;
+    cp:hasCoverageGrid spec:knife_grid ;
+    # eval/cutlery_arrangement_eval.py: (6.95, 3.15) +/- 0.05 m
+    cp:areaXMin 6.90 ; cp:areaXMax 7.00 ;
+    cp:areaYMin 3.10 ; cp:areaYMax 3.20 .
+
+spec:knife_grid a cp:CoverageGrid ;
+    cp:numCellW 3 ; cp:numCellH 3 .
+# --- END OBJECT ---

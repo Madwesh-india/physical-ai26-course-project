@@ -1,0 +1,25 @@
+# Image Augmentations axis (STAR-Gen V-AUG), factor: lighting.
+
+@prefix cp:   <http://taica.course/cp/ontology#> .
+@prefix spec: <http://taica.course/cp/spec/mine#> .
+
+# The Image Augmentations axis. Each block below adds one lighting requirement to it.
+spec:image_augmentation_axis a cp:ImageAugmentationAxis .
+
+# --- BEGIN LIGHT ---
+spec:image_augmentation_axis cp:hasRequirement spec:rect_light_requirement .
+
+spec:rect_light_requirement a cp:LightingRequirement ;
+    # Must match the dataset column name lighting.rect_light.
+    cp:lightName "rect_light" ;
+
+    # Ranges matching the evaluation lighting bounds (unquoted numbers).
+    cp:intensityMin 2500.0 ; cp:intensityMax 8000.0 ;
+    cp:colorTemperatureMin 3000.0 ; cp:colorTemperatureMax 6500.0 ;
+
+    # 3 x 3 = 9 cells (dim/medium/bright x warm/neutral/cool).
+    cp:numBinsIntensity 3 ; cp:numBinsColorTemperature 3 ;
+
+    # Minimum episodes per cell for a 200-episode dataset (~22.2 expected per cell).
+    cp:minEpisodesPerCell 10 .
+# --- END LIGHT ---

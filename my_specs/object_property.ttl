@@ -1,0 +1,44 @@
+# Object Properties axis (STAR-Gen S-PROP), factor: referencing objects based
+# on color.
+
+@prefix cp:   <http://taica.course/cp/ontology#> .
+@prefix spec: <http://taica.course/cp/spec/mine#> .
+
+# The Object Properties axis. Each block below adds one color reference requirement to it.
+spec:object_property_axis a cp:ObjectPropertyAxis .
+
+# --- BEGIN OBJECT ---
+spec:object_property_axis cp:hasRequirement spec:fork_reference_requirement .
+
+spec:fork_reference_requirement a cp:ColorReferenceRequirement ;
+    cp:hasTaskObject spec:fork_reference_object ;
+    cp:hasReference spec:fork_by_name , spec:fork_by_color ;
+    cp:minEpisodesPerReference 50 .
+
+spec:fork_reference_object a cp:TaskObject ;
+    cp:name "fork" .
+
+spec:fork_by_name a cp:NameReference ;
+    cp:phrase "fork" .
+
+spec:fork_by_color a cp:ColorReference ;
+    cp:phrase "pink object" .
+# --- END OBJECT ---
+
+# --- BEGIN OBJECT ---
+spec:object_property_axis cp:hasRequirement spec:knife_reference_requirement .
+
+spec:knife_reference_requirement a cp:ColorReferenceRequirement ;
+    cp:hasTaskObject spec:knife_reference_object ;
+    cp:hasReference spec:knife_by_name , spec:knife_by_color ;
+    cp:minEpisodesPerReference 50 .
+
+spec:knife_reference_object a cp:TaskObject ;
+    cp:name "knife" .
+
+spec:knife_by_name a cp:NameReference ;
+    cp:phrase "knife" .
+
+spec:knife_by_color a cp:ColorReference ;
+    cp:phrase "orange object" .
+# --- END OBJECT ---
