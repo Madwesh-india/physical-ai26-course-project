@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import math
+import os
+import random
 
 import torch
 from isaaclab.utils.math import (
@@ -172,7 +174,9 @@ class CutleryArrangementStateMachine(StateMachineBase):
         self._gripper_down_yaw_offset_w: torch.Tensor | None = None
         self._current_object_idx: int = 0
         self._event: int = 0
+        self._lift_target_w: torch.Tensor | None = None
         self._events_dt: list[int] = list(_PHASE_DURATIONS_PER_OBJECT) * len(_PICK_ORDER)
+        self._pick_order: tuple[str, str] | None = None
 
     # ------------------------------------------------------------------
     # StateMachineBase interface
@@ -240,8 +244,31 @@ class CutleryArrangementStateMachine(StateMachineBase):
         device = env.device
         num_envs = env.num_envs
 
-        obj_name = _PICK_ORDER[self._current_object_idx]
-        x_sign = _PLACE_X_SIGNS[self._current_object_idx]
+        if self._pick_order is None:
+            _mode = os.environ.get("PICK_ORDER", "knife_first")
+            if _mode == "random":
+                self._pick_order = (_KNIFE_NAME, _FORK_NAME) if random.random() < 0.5 else (_FORK_NAME, _KNIFE_NAME)
+            elif _mode == "fork_first":
+                self._pick_order = (_FORK_NAME, _KNIFE_NAME)
+            elif _mode == "smart":
+                _p = env.scene[_PLATE_NAME].data.root_pos_w[0, :2]
+                _f = env.scene[_FORK_NAME].data.root_pos_w[0, :2]
+                _k = env.scene[_KNIFE_NAME].data.root_pos_w[0, :2]
+                _k_goal = _p + torch.tensor([_PLACE_OFFSET, 0.0], device=env.device, dtype=_p.dtype)
+                _f_goal = _p + torch.tensor([-_PLACE_OFFSET, 0.0], device=env.device, dtype=_p.dtype)
+                self._pick_order = (
+                    (_FORK_NAME, _KNIFE_NAME)
+                    if torch.norm(_f - _k_goal) <= torch.norm(_k - _f_goal)
+                    else (_KNIFE_NAME, _FORK_NAME)
+                )
+            elif _mode == "knife_first":
+                self._pick_order = (_KNIFE_NAME, _FORK_NAME)
+            else:
+                raise ValueError(f"Unknown PICK_ORDER={_mode!r}")
+            if "PICK_ORDER" in os.environ:
+                print(f"[PICK_ORDER={_mode}] -> {self._pick_order}")
+        obj_name = self._pick_order[self._current_object_idx]
+        x_sign = +1.0 if obj_name == _KNIFE_NAME else -1.0
         obj_pos_w = env.scene[obj_name].data.root_pos_w.clone()
         obj_quat_w = env.scene[obj_name].data.root_quat_w.clone()
         plate_pos_w = env.scene[_PLATE_NAME].data.root_pos_w.clone()
@@ -277,7 +304,11 @@ class CutleryArrangementStateMachine(StateMachineBase):
         elif phase_in_cycle == 2:
             target_pos_w, gripper_cmd = self._phase_grasp(grasp_anchor_w, num_envs, device)
         elif phase_in_cycle == 3:
-            target_pos_w, gripper_cmd = self._phase_lift(obj_pos_w, num_envs, device)
+            if self._lift_target_w is None:
+                self._lift_target_w = grasp_anchor_w.clone()
+                self._lift_target_w[:, 2] += _LIFT_Z_OFFSET
+            target_pos_w = self._lift_target_w.clone()
+            gripper_cmd = _constant_gripper(num_envs, device, _GRIPPER_CLOSE)
         elif phase_in_cycle == 4:
             target_pos_w, gripper_cmd = self._phase_move_above_place(place_target_w, num_envs, device)
         elif phase_in_cycle == 5:
@@ -358,15 +389,18 @@ class CutleryArrangementStateMachine(StateMachineBase):
             self._initial_ee_pos_w = None
             self._gripper_down_yaw_w = None
             self._gripper_down_yaw_offset_w = None
+            self._lift_target_w = None
 
     def reset(self) -> None:
         self._step_count = 0
         self._episode_done = False
         self._event = 0
         self._current_object_idx = 0
+        self._pick_order = None
         self._initial_ee_pos_w = None
         self._gripper_down_yaw_w = None
         self._gripper_down_yaw_offset_w = None
+        self._lift_target_w = None
 
     # ------------------------------------------------------------------
     # IK / control helpers (same as CupStackingStateMachine)
