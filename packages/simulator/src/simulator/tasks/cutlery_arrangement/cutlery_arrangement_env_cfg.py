@@ -196,16 +196,17 @@ class CutleryArrangementEnvCfg(SingleArmFrankaTaskEnvCfg):
             random_options=[
                 # The utensils start about 14 cm apart; keep their roots at least
                 # 8 cm apart so random placement does not create an overlap.
+                *([] if __import__("os").environ.get("TOPUP_BATCH") not in {"1", "2", "3", "S1", "S2", "S3", "S4", "S5"} else [None for _ in (0,) if print(f"[TOPUP_BATCH={__import__('os').environ['TOPUP_BATCH']}] active")]),
                 randomize_objects_apart(
                     pose_ranges={
                         "knife": {
-                            "x": (-0.05, 0.05),
-                            "y": (-0.05, 0.05),
+                            "x": {None: (-0.05, 0.05), "1": (0.019, 0.048), "2": (0.019, 0.048), "3": (-0.05, 0.05), "S1": (-0.05, 0.05), "S2": (-0.05, 0.05), "S3": (-0.048, -0.019), "S4": (-0.014, 0.014), "S5": (0.019, 0.048)}[__import__("os").environ.get("TOPUP_BATCH") or None],
+                            "y": {None: (-0.05, 0.05), "1": (-0.048, -0.019), "2": (0.019, 0.048), "3": (-0.05, 0.05), "S1": (-0.048, 0.014), "S2": (-0.048, 0.014), "S3": (0.019, 0.048), "S4": (0.019, 0.048), "S5": (0.019, 0.048)}[__import__("os").environ.get("TOPUP_BATCH") or None],
                             "z": (0.0, 0.0),
                         },
                         "fork": {
-                            "x": (-0.05, 0.05),
-                            "y": (-0.05, 0.05),
+                            "x": {None: (-0.05, 0.05), "1": (0.019, 0.048), "2": (-0.05, 0.05), "3": (-0.05, 0.05), "S1": (-0.048, -0.019), "S2": (-0.014, 0.014), "S3": (-0.05, 0.05), "S4": (-0.05, 0.05), "S5": (-0.05, 0.05)}[__import__("os").environ.get("TOPUP_BATCH") or None],
+                            "y": {None: (-0.05, 0.05), "1": (-0.048, -0.019), "2": (-0.05, 0.05), "3": (-0.05, 0.05), "S1": (0.019, 0.048), "S2": (0.019, 0.048), "S3": (-0.05, 0.05), "S4": (-0.05, 0.05), "S5": (-0.05, 0.05)}[__import__("os").environ.get("TOPUP_BATCH") or None],
                             "z": (0.0, 0.0),
                         },
                     },
@@ -215,10 +216,10 @@ class CutleryArrangementEnvCfg(SingleArmFrankaTaskEnvCfg):
                 # should cover; the evaluation files use intensity 2500-8000 and 3000-6500 K.
                 randomize_light_conditions(
                     "rect_light",
-                    intensity_range=(2500.0, 8000.0),
+                    intensity_range={None: (2500.0, 8000.0), "1": (6200.0, 7950.0), "2": (2550.0, 4300.0), "3": (2550.0, 4300.0), "S1": (2550.0, 4300.0), "S2": (4380.0, 6120.0), "S3": (2500.0, 8000.0), "S4": (2500.0, 8000.0), "S5": (2500.0, 8000.0)}[__import__("os").environ.get("TOPUP_BATCH") or None],
                     color_variation=0.0,
                     textures=[],
-                    color_temperature_range=(3000.0, 6500.0),
+                    color_temperature_range={None: (3000.0, 6500.0), "1": (3050.0, 4120.0), "2": (4200.0, 5300.0), "3": (5380.0, 6450.0), "S1": (4200.0, 5300.0), "S2": (4200.0, 5300.0), "S3": (3000.0, 6500.0), "S4": (3000.0, 6500.0), "S5": (3000.0, 6500.0)}[__import__("os").environ.get("TOPUP_BATCH") or None],
                 ),
                 choose_object_reference_forms(self.reference_weights),
             ],
